@@ -1,83 +1,113 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
 import '../models/product_model.dart';
 
 class ProductProvider extends ChangeNotifier {
-  List<Product> _products = [];
-  
-  List<Product> get products => _products;
-
   ProductProvider() {
     loadProducts();
   }
 
+  static const _storageKey = 'products';
+
+  final List<Product> _products = [];
+
+  List<Product> get products => List.unmodifiable(_products);
+
+  static String buildQrCodePayload(String productId) {
+    final qrData = <String, dynamic>{
+      'type': 'product',
+      'id': productId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    return jsonEncode(qrData);
+  }
+
   Future<void> loadProducts() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? productsString = prefs.getString('products');
-    
-    if (productsString != null) {
-      List<dynamic> productsList = json.decode(productsString);
-      _products = productsList.map((item) => Product.fromJson(item)).toList();
-      notifyListeners();
+    final productsString = prefs.getString(_storageKey);
+
+    if (productsString == null || productsString.isEmpty) {
+      return;
     }
+
+    final List<dynamic> productsList =
+        jsonDecode(productsString) as List<dynamic>;
+    _products
+      ..clear()
+      ..addAll(
+        productsList
+            .whereType<Map<String, dynamic>>()
+            .map(Product.fromJson)
+            .toList()
+          ..sort((left, right) => right.createdAt.compareTo(left.createdAt)),
+      );
+    notifyListeners();
   }
 
   Future<void> saveProducts() async {
     final prefs = await SharedPreferences.getInstance();
-    final String productsString = json.encode(
-      _products.map((product) => product.toJson()).toList()
+    final productsString = jsonEncode(
+      _products.map((product) => product.toJson()).toList(),
     );
-    await prefs.setString('products', productsString);
+    await prefs.setString(_storageKey, productsString);
   }
 
   Future<void> addProduct({
+    String? id,
+    String? qrCode,
     required String title,
     required String description,
     required double price,
     required String imageUrl,
   }) async {
-    final id = const Uuid().v4();
-    final qrCode = generateQRCode(id); 
-    
+    final productId = id ?? const Uuid().v4();
     final product = Product(
-      id: id,
-      title: title,
-      description: description,
+      id: productId,
+      title: title.trim(),
+      description: description.trim(),
       price: price,
       imageUrl: imageUrl,
-      qrCode: qrCode,
+      qrCode: qrCode ?? buildQrCodePayload(productId),
       createdAt: DateTime.now(),
     );
-    
-    _products.add(product);
+
+    _products
+      ..insert(0, product)
+      ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
     await saveProducts();
     notifyListeners();
   }
 
-  String generateQRCode(String productId) {
-    final qrData = {
-      'type': 'product',
-      'id': productId,
-      'timestamp': DateTime.now().millisecondsSinceEpoch,
-    };
-    return json.encode(qrData);
-  }
-
-  Product? findProductByQRCode(String qrString) {
+  Product? findProductByQrCode(String qrString) {
     try {
-      final qrData = json.decode(qrString);
-      if (qrData['type'] == 'product') {
-        final productId = qrData['id'];
-        return _products.firstWhere(
-          (product) => product.id == productId,
-          orElse: () => throw Exception('Product not found'),
-        );
+      final qrData = jsonDecode(qrString);
+      if (qrData is! Map<String, dynamic>) {
+        return null;
       }
-    } catch (e) {
-      debugPrint('Error parsing QR code: $e');
+
+      if (qrData['type'] != 'product') {
+        return null;
+      }
+
+      final productId = qrData['id'] as String?;
+      if (productId == null || productId.isEmpty) {
+        return null;
+      }
+
+      for (final product in _products) {
+        if (product.id == productId) {
+          return product;
+        }
+      }
+    } catch (error) {
+      debugPrint('QR parsing error: $error');
     }
+
     return null;
   }
 

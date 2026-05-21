@@ -1,16 +1,5 @@
-import 'dart:convert';
-import 'package:flutter/material.dart';
-
 class Product {
-  final String id;
-  final String title;
-  final String description;
-  final double price;
-  final String imageUrl;
-  final String qrCode;
-  final DateTime createdAt;
-
-  Product({
+  const Product({
     required this.id,
     required this.title,
     required this.description,
@@ -19,6 +8,14 @@ class Product {
     required this.qrCode,
     required this.createdAt,
   });
+
+  final String id;
+  final String title;
+  final String description;
+  final double price;
+  final String imageUrl;
+  final String qrCode;
+  final DateTime createdAt;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -30,13 +27,17 @@ class Product {
     'createdAt': createdAt.toIso8601String(),
   };
 
-  factory Product.fromJson(Map<String, dynamic> json) => Product(
-    id: json['id'],
-    title: json['title'],
-    description: json['description'],
-    price: json['price'],
-    imageUrl: json['imageUrl'],
-    qrCode: json['qrCode'],
-    createdAt: DateTime.parse(json['createdAt']),
-  );
+  factory Product.fromJson(Map<String, dynamic> json) {
+    return Product(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      price: (json['price'] as num?)?.toDouble() ?? 0,
+      imageUrl: json['imageUrl'] as String? ?? '',
+      qrCode: json['qrCode'] as String? ?? '',
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
 }

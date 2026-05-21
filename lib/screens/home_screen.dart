@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import '../providers/product_provider.dart';
-import '../screens/add_product_screen.dart';
-import '../widgets/product_card.dart';
+import 'package:provider/provider.dart';
+
 import '../models/product_model.dart';
+import '../providers/product_provider.dart';
+import '../widgets/product_card.dart';
+import 'add_product_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,215 +21,374 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final productProvider = Provider.of<ProductProvider>(context);
-    
+    final productProvider = context.watch<ProductProvider>();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Мои товары'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
-            icon: const Icon(Icons.qr_code_scanner),
-            onPressed: () => _startScanning(context),
+            onPressed: _isScanning ? null : () => _startScanning(context),
             tooltip: 'Сканировать QR-код',
+            icon: const Icon(Icons.qr_code_scanner_outlined),
           ),
         ],
       ),
       body: Column(
         children: [
-          if (_scannedProduct != null)
-            Container(
-              margin: const EdgeInsets.all(12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.green[50],
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.green),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Найден товар по QR-коду:',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        Text(_scannedProduct!.title),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => setState(() => _scannedProduct = null),
-                  ),
-                ],
-              ),
-            ),
-          
+          if (_scannedProduct != null) _buildLastScannedCard(),
           Expanded(
             child: productProvider.products.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.shopping_bag, size: 80, color: Colors.grey[400]),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Нет товаров',
-                          style: TextStyle(fontSize: 18, color: Colors.grey[600]),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Нажмите + чтобы добавить товар',
-                          style: TextStyle(color: Colors.grey[500]),
-                        ),
-                      ],
-                    ),
-                  )
+                ? _buildEmptyState()
                 : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 24),
                     itemCount: productProvider.products.length,
                     itemBuilder: (context, index) {
                       final product = productProvider.products[index];
                       return ProductCard(
                         product: product,
                         onDelete: () => _deleteProduct(context, product.id),
-                        onQRCodeTap: () => _copyQRCode(product.qrCode),
+                        onQrCodeTap: () => _copyQrCode(product.qrCode),
                       );
                     },
                   ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addProduct(context),
-        tooltip: 'Добавить товар',
-        child: const Icon(Icons.add),
+        icon: const Icon(Icons.add),
+        label: const Text('Добавить'),
       ),
     );
   }
 
-void _startScanning(BuildContext context) {
-  setState(() {
-    _isScanning = true;
-  });
-  
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (context) => Container(
-      height: MediaQuery.of(context).size.height * 0.7,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+  Widget _buildLastScannedCard() {
+    final product = _scannedProduct!;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F4EE),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF2F855A)),
       ),
-      child: Column(
+      child: Row(
         children: [
-          AppBar(
-            title: const Text('Сканировать QR-код'),
-            automaticallyImplyLeading: false,
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
+          const Icon(Icons.check_circle, color: Color(0xFF2F855A), size: 28),
+          const SizedBox(width: 12),
           Expanded(
-            child: MobileScanner(
-              onDetect: (BarcodeCapture capture) {  // Добавьте тип BarcodeCapture
-                final barcode = capture.barcodes.first;
-                if (barcode.rawValue != null) {
-                  _processQRCode(barcode.rawValue!, context);
-                  Navigator.pop(context);
-                }
-              },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Последний найденный товар',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(product.title),
+                Text(
+                  '${product.price.toStringAsFixed(2)} ₽',
+                  style: TextStyle(color: Colors.grey[700]),
+                ),
+              ],
             ),
+          ),
+          IconButton(
+            onPressed: () => setState(() => _scannedProduct = null),
+            icon: const Icon(Icons.close),
           ),
         ],
       ),
-    ),
-  ).whenComplete(() {
-    if (mounted) {
-      setState(() {
-        _isScanning = false;
-      });
-    }
-  });
-}
-
-  void _processQRCode(String qrData, BuildContext context) {
-    final productProvider = Provider.of<ProductProvider>(context, listen: false);
-    final product = productProvider.findProductByQRCode(qrData);
-    
-    if (product != null) {
-      setState(() {
-        _scannedProduct = product;
-      });
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Найден товар: ${product.title}'),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Товар не найден! QR-код не соответствует ни одному товару'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    );
   }
 
-void _copyQRCode(String qrCode) async {
-  await Clipboard.setData(ClipboardData(text: qrCode));
-  
-  if (mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('QR-код скопирован в буфер обмена'),
-        duration: Duration(seconds: 2),
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.inventory_2_outlined, size: 84, color: Colors.grey[400]),
+            const SizedBox(height: 16),
+            Text(
+              'Список товаров пуст',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Добавьте первый товар и получите для него QR-код.',
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
+            ),
+          ],
+        ),
       ),
     );
   }
-}
+
+  void _startScanning(BuildContext context) {
+    final controller = MobileScannerController();
+    var hasProcessedScan = false;
+
+    setState(() {
+      _isScanning = true;
+    });
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          height: MediaQuery.of(sheetContext).size.height * 0.78,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            children: [
+              AppBar(
+                title: const Text('Сканирование QR-кода'),
+                automaticallyImplyLeading: false,
+                actions: [
+                  IconButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: MobileScanner(
+                  controller: controller,
+                  errorBuilder: (context, error, child) {
+                    return _ScannerErrorView(
+                      message: _scannerErrorMessage(error),
+                      onClose: () => Navigator.pop(sheetContext),
+                    );
+                  },
+                  onDetect: (capture) async {
+                    if (hasProcessedScan) {
+                      return;
+                    }
+
+                    if (capture.barcodes.isEmpty) {
+                      hasProcessedScan = true;
+                      await controller.stop();
+                      if (sheetContext.mounted) {
+                        Navigator.pop(sheetContext);
+                      }
+                      _showMessage(
+                        'Сканер не получил данные из QR-кода.',
+                        isError: true,
+                      );
+                      return;
+                    }
+
+                    final rawValue = capture.barcodes.first.rawValue?.trim();
+                    if (rawValue == null || rawValue.isEmpty) {
+                      hasProcessedScan = true;
+                      await controller.stop();
+                      if (sheetContext.mounted) {
+                        Navigator.pop(sheetContext);
+                      }
+                      _showMessage(
+                        'QR-код пустой или повреждённый.',
+                        isError: true,
+                      );
+                      return;
+                    }
+
+                    hasProcessedScan = true;
+                    await controller.stop();
+                    if (sheetContext.mounted) {
+                      Navigator.pop(sheetContext);
+                    }
+                    _processQrCode(rawValue);
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Text(
+                  'Наведите камеру на QR-код товара, чтобы открыть его данные.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey[700]),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ).whenComplete(() {
+      controller.dispose();
+      if (mounted) {
+        setState(() {
+          _isScanning = false;
+        });
+      }
+    });
+  }
+
+  String _scannerErrorMessage(MobileScannerException error) {
+    switch (error.errorCode) {
+      case MobileScannerErrorCode.permissionDenied:
+        return 'Нет доступа к камере. Разрешите использование камеры и попробуйте снова.';
+      case MobileScannerErrorCode.unsupported:
+        return 'На этом устройстве сканирование не поддерживается или камера недоступна.';
+      default:
+        return 'Не удалось запустить сканер. Попробуйте снова.';
+    }
+  }
+
+  Future<void> _processQrCode(String qrData) async {
+    final productProvider = context.read<ProductProvider>();
+    final product = productProvider.findProductByQrCode(qrData);
+
+    if (product == null) {
+      _showMessage(
+        'Товар не найден. Проверьте, что QR-код относится к этому приложению.',
+        isError: true,
+      );
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _scannedProduct = product;
+    });
+
+    _showMessage('Товар найден: ${product.title}');
+    await _showScannedProductDialog(product);
+  }
+
+  Future<void> _showScannedProductDialog(Product product) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Информация о товаре'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              product.title,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(product.description),
+            const SizedBox(height: 12),
+            Text('Цена: ${product.price.toStringAsFixed(2)} ₽'),
+            const SizedBox(height: 8),
+            Text('ID: ${_shortProductId(product.id)}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _copyQrCode(String qrCode) async {
+    await Clipboard.setData(ClipboardData(text: qrCode));
+    _showMessage('QR-код скопирован в буфер обмена.');
+  }
+
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : null,
+      ),
+    );
+  }
 
   void _addProduct(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const AddProductScreen()),
+      MaterialPageRoute(builder: (_) => const AddProductScreen()),
     );
   }
 
   void _deleteProduct(BuildContext context, String productId) {
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить товар'),
         content: const Text('Вы уверены, что хотите удалить этот товар?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Отмена'),
           ),
           TextButton(
             onPressed: () {
-              Provider.of<ProductProvider>(context, listen: false)
-                  .deleteProduct(productId);
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Товар удален')),
-              );
+              context.read<ProductProvider>().deleteProduct(productId);
+              Navigator.pop(dialogContext);
+              _showMessage('Товар удалён.');
             },
             style: TextButton.styleFrom(foregroundColor: Colors.red),
             child: const Text('Удалить'),
           ),
         ],
+      ),
+    );
+  }
+
+  String _shortProductId(String id) {
+    if (id.length <= 8) {
+      return id;
+    }
+
+    return '${id.substring(0, 8)}...';
+  }
+}
+
+class _ScannerErrorView extends StatelessWidget {
+  const _ScannerErrorView({required this.message, required this.onClose});
+
+  final String message;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.videocam_off_outlined,
+              size: 64,
+              color: Colors.red,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: onClose, child: const Text('Закрыть')),
+          ],
+        ),
       ),
     );
   }
